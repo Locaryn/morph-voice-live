@@ -3,8 +3,8 @@
   "apiVersion": "0.1",
   "name": "morph-voice-live",
   "displayName": "Conversation vocale",
-  "version": "0.2.0-beta.1",
-  "description": "Parler à Locaryn et l'entendre répondre, sans clavier. Le micro reste ouvert, la fin de phrase se repère au silence, la réponse est lue à voix haute ; parler par-dessus la coupe. Tout reste sur la machine.",
+  "version": "0.2.0-beta.2",
+  "description": "Parler à Locaryn et l'entendre répondre, sans clavier. La fin de phrase se repère au silence ; la phrase est transcrite, le modèle de la conversation y répond par écrit, puis la réponse est lue à voix haute. Les étapes se suivent : comptez souvent plus de dix secondes entre la question et la réponse, surtout à cause de la transcription. Le son reste sur la machine ; le texte va au modèle choisi pour la conversation.",
   "author": "Locaryn Team",
   "license": "Apache-2.0",
   "homepage": "https://github.com/Locaryn/morph-voice-live",
@@ -12,8 +12,7 @@
   "keywords": [
     "voice",
     "conversation",
-    "speech-to-speech",
-    "realtime",
+    "hands-free",
     "tts",
     "stt"
   ],
@@ -102,6 +101,14 @@
   "beta": true,
   "stability": "untested",
   "versions": [
+    {
+      "version": "0.2.0-beta.2",
+      "is_beta": true,
+      "summary": "Un mot dit seul (« Bonjour ») n'est plus pris pour un bruit ; le bouton garde sa taille et l'état tient dans une ligne au-dessus du champ ; la description dit la chaîne réelle et ses délais.",
+      "tag": "v0.2.0-beta.2",
+      "released_at": "2026-12-24",
+      "install_source": "Locaryn/morph-voice-live#v0.2.0-beta.2"
+    },
     {
       "version": "0.2.0-beta.1",
       "is_beta": true,

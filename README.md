@@ -17,7 +17,17 @@ conversation continue sans toucher au clavier.
      plus lente ; si elle manque, la voix système prend le relais.
 
 Parler pendant la lecture la coupe et reprend l'écoute. Échap ou la croix
-terminent la conversation. Rien ne sort de la machine.
+terminent la conversation. Le son reste sur la machine ; le texte va au modèle
+choisi pour la conversation.
+
+## Délais
+
+Ce n'est pas un modèle vocal temps réel : les étapes se suivent. La
+transcription est la plus longue, car morph-dictaphone relance Python et
+recharge whisper à chaque phrase. Mesuré sur un portable (RTX 4050, 6 Go,
+whisper « small ») : de 13 à 70 s pour la transcription selon la charge de la
+machine, environ 5 s avant le premier mot d'un modèle de 4 milliards de
+paramètres, puis 1 à 2 s avant que la voix de Windows commence.
 
 ## Exige
 

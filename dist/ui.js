@@ -6,10 +6,15 @@
 //      machine — fourni par morph-dictaphone) ;
 //   3. réponse : le texte part dans la conversation comme un message tapé, et
 //      la réponse revient par l'événement `chat.reply` ;
-//   4. parole : la réponse est lue, phrase par phrase — voix de Windows
-//      (immédiate) ou voix locale de morph-voice-tts (plus naturelle, plus
-//      lente). Parler pendant la lecture la coupe et reprend l'écoute.
-// Rien ne sort de la machine.
+//   4. parole : la réponse terminée est lue, phrase par phrase — voix de
+//      Windows (immédiate) ou voix locale de morph-voice-tts (plus naturelle,
+//      plus lente). Parler pendant la lecture la coupe et reprend l'écoute.
+// Les étapes se suivent : ce n'est pas un modèle vocal temps réel. Le son
+// reste sur la machine ; le texte va au modèle choisi pour la conversation.
+//
+// Le bouton garde la même taille du début à la fin : le champ de saisie et
+// Envoyer ne bougent pas. L'état de la conversation tient dans une ligne posée
+// au-dessus du composeur, hors de la mise en page.
 //
 // Rendu dans le document, avec les classes de l'application. Aucun attribut
 // `style` : la politique de sécurité de l'hôte les bloque ; les styles passent
@@ -24,8 +29,9 @@
   /** Langues reconnues dans le texte à lire. */
   var LANGUES = ["fr", "en", "es", "de", "it", "pt"];
   /** Parole cumulée minimale pour qu'un clip parte à la transcription : en
-   *  dessous, c'est un bruit (souffle, clic, toux), et whisper invente. */
-  var PAROLE_MIN = 450;
+   *  dessous, c'est un bruit (souffle, clic), et whisper invente. Un mot dit
+   *  seul (« Bonjour ») n'en cumule que 400 ms : plus haut, il se perdait. */
+  var PAROLE_MIN = 300;
   /** Seuil de parole = bruit de fond × facteur, selon la sensibilité. */
   var FACTEURS = { haute: 2.2, normale: 3.2, basse: 4.8 };
   var BARRES = 10;
@@ -45,6 +51,43 @@
   var CROIX =
     '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
     'stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+  /** Le bouton : 32 px de côté, dans tous les états. */
+  var COTE = {
+    boxSizing: "border-box",
+    display: "inline-grid",
+    placeItems: "center",
+    flex: "none",
+    width: "32px",
+    height: "32px",
+    minWidth: "0",
+    minHeight: "0",
+    padding: "0",
+    gap: "0",
+    borderRadius: "50%",
+  };
+
+  /** La place de la ligne d'état. L'application la fournit par sa classe ; une
+   *  version plus ancienne ne la connaît pas, d'où ces styles. */
+  var LIGNE = {
+    position: "absolute",
+    right: "0",
+    bottom: "calc(100% + 8px)",
+    zIndex: "20",
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+    boxSizing: "border-box",
+    maxWidth: "100%",
+    minHeight: "40px",
+    padding: "0 4px 0 12px",
+    fontSize: "12.5px",
+    whiteSpace: "nowrap",
+    color: "var(--text)",
+    background: "var(--surface)",
+    border: "1px solid var(--border-strong)",
+    borderRadius: "999px",
+  };
 
   var LIBELLES = {
     calibrage: "Un instant…",
@@ -219,12 +262,14 @@
     });
   }
 
-  /** La voix pour cette langue : celle nommée dans les réglages si elle parle
+  /** Les voix en ligne (`localService` faux) enverraient le texte hors de la
+   *  machine : elles sont écartées.
+   *  La voix pour cette langue : celle nommée dans les réglages si elle parle
    *  cette langue, sinon une voix naturelle de la langue, sinon n'importe
    *  quelle voix de la langue. `null` : aucune voix installée pour elle. */
   function choisirVoix(voix, lg, nomVoulu) {
     var dansLaLangue = voix.filter(function (v) {
-      return v.lang && v.lang.slice(0, 2).toLowerCase() === lg;
+      return v.localService !== false && v.lang && v.lang.slice(0, 2).toLowerCase() === lg;
     });
     if (!dansLaLangue.length) return null;
     var voulu = String(nomVoulu || "").toLowerCase();
@@ -233,7 +278,7 @@
     });
     if (nommee) return nommee;
     var naturelle = dansLaLangue.find(function (v) {
-      return /natural|neural|online/i.test(v.name);
+      return /natural|neural/i.test(v.name);
     });
     return naturelle || dansLaLangue[0];
   }
@@ -317,7 +362,9 @@
       u.onend = function () {
         resolve();
       };
-      u.onerror = function () {
+      u.onerror = function (e) {
+        // Coupée par la personne : rien d'anormal.
+        if (!controle.coupe) console.warn("[voix] lecture système :", e.error);
         resolve();
       };
       controle.couper = function () {
@@ -438,33 +485,45 @@
     }
 
     // ── Rendu ──
+    /** Un seul bouton pour toute la vie de l'élément : il se teinte, sans
+     *  changer de taille. La ligne d'état va et vient à côté de lui. */
     render() {
-      this.replaceChildren(this.etat === "repos" ? this.bouton() : this.pastille());
+      var actif = this.etat !== "repos";
+      if (!this.declencheur) this.construire();
+      var b = this.declencheur;
+      var titre = actif ? "Terminer la conversation vocale (Échap)" : "Conversation vocale : parlez, Locaryn répond à voix haute";
+      b.title = titre;
+      b.setAttribute("aria-label", actif ? "Terminer la conversation vocale" : "Démarrer une conversation vocale");
+      b.setAttribute("aria-pressed", String(actif));
+      b.style.background = actif ? "var(--accent)" : "";
+      b.style.color = actif ? "var(--on-accent)" : "";
+      b.style.borderColor = actif ? "var(--accent)" : "";
+      b.style.boxShadow = "";
+      if (this.ligne) this.ligne.remove();
+      this.ligne = null;
+      this.libelle = null;
+      this.barres = null;
+      if (!actif) return;
+      var carte = this.closest(".locaryn-composer-card");
+      if (carte && getComputedStyle(carte).position === "static") carte.style.position = "relative";
+      this.ligne = this.construireLigne();
+      this.append(this.ligne);
     }
 
-    bouton() {
-      var b = el(
-        "button",
-        {
-          type: "button",
-          class: "locaryn-chip-btn",
-          title: "Conversation vocale : parlez, Locaryn répond à voix haute",
-          "aria-label": "Démarrer une conversation vocale",
-        },
-        null,
-        [icone(ONDES)],
-      );
+    construire() {
       var self = this;
-      b.addEventListener("click", function () {
-        self.demarrer();
+      this.declencheur = el("button", { type: "button", class: "locaryn-chip-btn" }, COTE, [icone(ONDES)]);
+      this.declencheur.addEventListener("click", function () {
+        if (self.etat === "repos") self.demarrer();
+        else self.terminer();
       });
-      return b;
+      this.append(this.declencheur);
     }
 
-    pastille() {
+    construireLigne() {
       var self = this;
       this.barres = [];
-      var onde = el("span", { "aria-hidden": "true" }, { display: "inline-flex", alignItems: "center", gap: "2px", height: "16px", color: "var(--accent)" });
+      var onde = el("span", { "aria-hidden": "true" }, { display: "inline-flex", flex: "none", alignItems: "center", gap: "2px", height: "16px", color: "var(--accent)" });
       for (var i = 0; i < BARRES; i++) {
         var barre = el("span", {}, {
           width: "2px",
@@ -476,10 +535,9 @@
         this.barres.push(barre);
         onde.append(barre);
       }
-      var libelle = el("span", { "aria-live": "polite" }, { whiteSpace: "nowrap", fontSize: "12px" }, [
+      this.libelle = el("span", { role: "status", "aria-live": "polite" }, { minWidth: "0", overflow: "hidden", textOverflow: "ellipsis" }, [
         LIBELLES[this.etat] || "",
       ]);
-      this.libelle = libelle;
       var voix = el(
         "button",
         {
@@ -487,7 +545,7 @@
           class: "locaryn-btn-ghost",
           title: "Voix de lecture : celle du système (immédiate) ou la voix locale (plus naturelle)",
         },
-        { minHeight: "24px", padding: "0 8px", fontSize: "11px", borderRadius: "999px", border: "0", background: "none", color: "var(--text-dim)", cursor: "pointer" },
+        { flex: "none", minHeight: "32px", padding: "0 8px", fontSize: "11px", borderRadius: "999px", border: "0", background: "none", color: "var(--text-dim)", cursor: "pointer" },
         [this.voix === "locale" ? "Voix locale" : "Voix système"],
       );
       voix.addEventListener("click", function () {
@@ -503,18 +561,13 @@
       var fin = el(
         "button",
         { type: "button", class: "locaryn-btn-ghost", "aria-label": "Terminer la conversation vocale", title: "Terminer (Échap)" },
-        { display: "inline-grid", placeItems: "center", minWidth: "24px", minHeight: "24px", padding: "0", border: "0", borderRadius: "50%", background: "none", color: "inherit", cursor: "pointer" },
+        Object.assign({}, COTE, { border: "0", background: "none", color: "inherit", cursor: "pointer" }),
         [icone(CROIX)],
       );
       fin.addEventListener("click", function () {
         self.terminer();
       });
-      return el(
-        "div",
-        { class: "locaryn-chip-btn locaryn-chip-on", role: "group", "aria-label": "Conversation vocale en cours" },
-        { gap: "8px", paddingRight: "4px" },
-        [onde, libelle, voix, fin],
-      );
+      return el("div", { class: "locaryn-composer-etat", role: "group", "aria-label": "Conversation vocale en cours" }, LIGNE, [onde, this.libelle, voix, fin]);
     }
 
     poser(etat) {
@@ -530,6 +583,9 @@
         var j = 0.55 + 0.45 * Math.abs(Math.sin(Date.now() / 140 + i));
         this.barres[i].style.height = Math.max(3, h * j) + "px";
       }
+      // Une ombre ne prend pas de place : le bouton garde ses 32 px.
+      this.declencheur.style.boxShadow =
+        "0 0 0 " + Math.min(5, rms * 50).toFixed(1) + "px color-mix(in srgb, var(--accent) 30%, transparent)";
     }
 
     // ── Cycle ──
@@ -556,9 +612,20 @@
         }
       });
       document.addEventListener("keydown", this.onKey);
-      this.desabonner = a.events.on("chat.reply", function (d) {
+      var finReponse = a.events.on("chat.reply", function (d) {
         if (self.attenteReponse) self.attenteReponse(d && d.text ? String(d.text) : "");
       });
+      // Moteur en panne ou réponse arrêtée : on le dit et on réécoute, sans
+      // attendre REPONSE_MAX.
+      var finSans = a.events.on("chat.no_reply", function () {
+        if (!self.attenteReponse) return;
+        toast("Le modèle n'a pas répondu. Reposez votre question, ou regardez la conversation.", "error");
+        self.attenteReponse("");
+      });
+      this.desabonner = function () {
+        finReponse();
+        finSans();
+      };
       navigator.mediaDevices
         .getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
         .then(function (flux) {
@@ -641,6 +708,9 @@
           if (aParle) paroleCumulee += 50;
           if (!aParle && parole >= 150) {
             aParle = true;
+            // Ce qui vient d'être entendu compte : sans cela « Bonjour », dit
+            // seul, passait pour un bruit et restait sans réponse.
+            paroleCumulee = parole;
             debutParole = Date.now();
             self.poser("parle");
           }
@@ -765,8 +835,6 @@
         });
       }
       this.ctx = null;
-      this.barres = null;
-      this.libelle = null;
       if (this.etat !== "repos") {
         this.etat = "repos";
         this.render();
